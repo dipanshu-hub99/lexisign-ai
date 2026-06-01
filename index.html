@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LexiSign AI - Real-time Sign Language Recognition Dashboard</title>
+  <!-- Google Fonts: Outfit & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+  
+  <!-- MediaPipe CDNs (Loaded gracefully with error fallback) -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <!-- Fingerpose CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/fingerpose@0.1.0/dist/fingerpose.min.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <div class="app-container">
+    <!-- Navbar Header -->
+    <header class="app-header">
+      <div class="brand">
+        <span class="logo-icon">🫲</span>
+        <div class="logo-text">
+          <h1>LEXISIGN <span class="neon-accent">AI</span></h1>
+          <span class="sub-label">SLR Sequence Interpreter</span>
+        </div>
+      </div>
+      
+      <!-- Live Status Badges -->
+      <div class="status-panel">
+        <div class="status-badge" id="camera-status">
+          <span class="status-dot red"></span>
+          <span class="status-text">Webcam: Offline</span>
+        </div>
+        <div class="status-badge" id="tracking-mode">
+          <span class="status-dot purple"></span>
+          <span class="status-text">Mode: Simulator</span>
+        </div>
+        <div class="status-badge" id="fps-counter">
+          <span class="status-text">FPS: 0</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace Grid -->
+    <main class="dashboard-grid">
+      <!-- Left Column: Visual Core -->
+      <section class="visual-core-panel card">
+        <div class="panel-header">
+          <div class="header-info">
+            <h2>Visual Tracking Core</h2>
+            <p>Real-time feed with overlaid hand landmark structure</p>
+          </div>
+          <div class="panel-controls">
+            <button id="toggle-camera-btn" class="control-btn primary">Enable Camera</button>
+            <button id="toggle-mode-btn" class="control-btn">Start Live Tracking</button>
+            <button id="start-calibration-btn" class="control-btn" style="border-color: var(--color-purple); color: var(--color-purple);">Calibrate Hand</button>
+            <button id="reset-calibration-btn" class="control-btn" style="display: none; border-color: var(--color-red); color: var(--color-red);">Reset Profile</button>
+          </div>
+        </div>
+
+        <!-- Video & Canvas Container -->
+        <div class="feed-container">
+          <video id="webcam-video" autoplay playsinline muted></video>
+          <canvas id="tracking-canvas"></canvas>
+          
+          <!-- Fallback Simulation Notification Overlay -->
+          <div id="simulation-overlay" class="overlay show">
+            <div class="overlay-content">
+              <span class="overlay-icon">⚡</span>
+              <h3>Running in Simulator Mode</h3>
+              <p>No webcam feed active. Hand landmarks are being generated automatically to demonstrate gesture classification and sequence modeling.</p>
+              <button id="dismiss-overlay-btn" class="btn-small">Interact with Simulator</button>
+            </div>
+          </div>
+          
+          <div id="gesture-toast" class="toast">Gesture Detected!</div>
+        </div>
+
+        <!-- Prediction Panel -->
+        <div class="prediction-panel">
+          <div class="prediction-row">
+            <div class="pred-item word-pred">
+              <span class="label">RECOGNIZED SIGN</span>
+              <div class="value" id="current-gesture">-</div>
+              <div class="confidence-bar-container">
+                <div class="confidence-fill" id="gesture-confidence" style="width: 0%"></div>
+              </div>
+              <span class="sub-value" id="confidence-percentage">Confidence: 0%</span>
+            </div>
+            
+            <div class="pred-item spelling-pred">
+              <span class="label">FINGERSPELLED CHAR</span>
+              <div class="value" id="current-char">-</div>
+              <span class="sub-value" id="char-type">Static Pose Detector</span>
+            </div>
+          </div>
+
+          <!-- Running Translation Output -->
+          <div class="sentence-box">
+            <div class="sentence-header">
+              <span class="label">TRANSLATED SENTENCE (SMOOTHED NLP)</span>
+              <button id="clear-sentence-btn" class="btn-clear">Clear</button>
+            </div>
+            <div class="sentence-content" id="sentence-output">Waiting for gestures...</div>
+            <div class="sentence-footer">
+              <span class="nlp-badge">Rule-Based Smoother Active</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Pipeline & Data Dashboard -->
+      <section class="data-dashboard-panel card">
+        <!-- Dashboard Navigation Tabs -->
+        <div class="tabs-header">
+          <button class="tab-btn active" data-tab="pipeline-tab">Pipeline Stages</button>
+          <button class="tab-btn" data-tab="landmarks-tab">Landmark Stream</button>
+          <button class="tab-btn" data-tab="dataset-tab">ISL Dataset Builder</button>
+          <button class="tab-btn" data-tab="docs-tab">Linguistic Docs</button>
+        </div>
+
+        <!-- Tabs Content Container -->
+        <div class="tabs-content">
+          <!-- Tab 1: Pipeline Stages -->
+          <div class="tab-pane active" id="pipeline-tab">
+            <div class="pipeline-flow">
+              <!-- Stage 1: Input -->
+              <div class="pipeline-step" id="step-input">
+                <div class="step-num">01</div>
+                <div class="step-details">
+                  <h3>Input Capture</h3>
+                  <p>Webcam frames are buffered at a constant frame rate.</p>
+                  <div class="step-metrics">
+                    <span id="input-resolution">Res: 640 x 480</span>
+                    <span id="input-fps">Buffer: 30 fps</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Stage 2: Keypoints -->
+              <div class="pipeline-step" id="step-keypoints">
+                <div class="step-num">02</div>
+                <div class="step-details">
+                  <h3>Keypoint Extraction</h3>
+                  <p>MediaPipe extracts 21 3D coordinates ($x,y,z$) of hand nodes.</p>
+                  <div class="step-metrics">
+                    <span id="extracted-nodes">Nodes: 21 tracked</span>
+                    <span id="extraction-latency">Latency: ~12ms</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Stage 3: Classifier -->
+              <div class="pipeline-step" id="step-classifier">
+                <div class="step-num">03</div>
+                <div class="step-details">
+                  <h3>Sequence Classifier</h3>
+                  <p>Spatial-temporal alignment checks Euclidean distance metrics against gesture dictionaries.</p>
+                  <div class="step-metrics">
+                    <span id="active-dictionary">Vocabulary: 16 signs</span>
+                    <span id="classifier-method">Method: Spatial Heuristic</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Stage 4: Language Model -->
+              <div class="pipeline-step" id="step-lm">
+                <div class="step-num">04</div>
+                <div class="step-details">
+                  <h3>Language Model</h3>
+                  <p>Grammar smoothing matches vocabulary streams into sentences.</p>
+                  <div class="step-metrics">
+                    <span>Smoothing: True</span>
+                    <span>Syntax: Gloss-to-English</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Neural Net Live Visualizer -->
+            <div class="visualizer-section">
+              <div class="visualizer-header">
+                <h3>Sequence Classifier Neural Net Activation</h3>
+                <span class="live-indicator">LIVE FEEDFORWARD</span>
+              </div>
+              <div class="canvas-wrapper">
+                <canvas id="neural-net-canvas"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Landmark Stream -->
+          <div class="tab-pane" id="landmarks-tab">
+            <div class="landmarks-grid">
+              <!-- Left: 2D Coordinates List -->
+              <div class="landmarks-list-card">
+                <h3>Node List (Normalized Coordinates)</h3>
+                <div class="landmark-list-wrapper">
+                  <table class="landmark-table">
+                    <thead>
+                      <tr>
+                        <th>Node Name</th>
+                        <th>X</th>
+                        <th>Y</th>
+                        <th>Z</th>
+                      </tr>
+                    </thead>
+                    <tbody id="landmark-table-body">
+                      <!-- Rendered by JS -->
+                    </tbody>
+                  </table>
+                </div>
+
+                <h3 style="margin-top: 15px;">Finger Bend Angles & Directions</h3>
+                <div class="landmark-list-wrapper" style="margin-top: 10px;">
+                  <table class="landmark-table">
+                    <thead>
+                      <tr>
+                        <th>Finger</th>
+                        <th>MCP Angle</th>
+                        <th>PIP/IP Angle</th>
+                        <th>Direction</th>
+                      </tr>
+                    </thead>
+                    <tbody id="angles-table-body">
+                      <!-- Rendered by JS -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              
+              <!-- Right: Real-time Coordinate Chart -->
+              <div class="landmarks-chart-card">
+                <h3>Finger Movement Dynamics</h3>
+                <p>Tracking X/Y fluctuations of index, middle, and thumb tips</p>
+                <div class="canvas-wrapper chart-wrapper">
+                  <canvas id="coordinate-chart-canvas"></canvas>
+                </div>
+                <div class="chart-legend">
+                  <span class="legend-item"><span class="legend-dot thumb"></span>Thumb Tip</span>
+                  <span class="legend-item"><span class="legend-dot index"></span>Index Tip</span>
+                  <span class="legend-item"><span class="legend-dot middle"></span>Middle Tip</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 3: ISL Dataset Recorder -->
+          <div class="tab-pane" id="dataset-tab">
+            <div class="dataset-builder">
+              <div class="recorder-panel">
+                <h3>Indian Sign Language Dataset Recorder</h3>
+                <p>Capture coordinate trajectories for training models</p>
+                
+                <div class="recorder-controls">
+                  <div class="input-group">
+                    <label for="gesture-name-input">Sign Label (Gloss)</label>
+                    <input type="text" id="gesture-name-input" placeholder="e.g., NAMASTE" value="HELLO">
+                  </div>
+                  
+                  <div class="record-btn-group">
+                    <button id="start-record-btn" class="control-btn primary">Record Gesture (30 Frames)</button>
+                    <div id="countdown-timer" class="countdown-display hide">Ready...</div>
+                  </div>
+                </div>
+
+                <div class="recording-progress-container hide" id="record-progress-wrapper">
+                  <span class="progress-label">Recording Frames:</span>
+                  <div class="progress-bar">
+                    <div class="progress-fill" id="record-progress-fill" style="width: 0%"></div>
+                  </div>
+                  <span class="progress-text" id="record-frame-count">0/30</span>
+                </div>
+              </div>
+
+              <div class="dataset-samples">
+                <div class="samples-header">
+                  <h3>Recorded Samples (<span id="sample-count">0</span>)</h3>
+                  <button id="export-dataset-btn" class="btn-small" disabled>Export Dataset (JSON)</button>
+                </div>
+                <div class="samples-list-wrapper">
+                  <ul class="samples-list" id="recorded-samples-list">
+                    <li class="empty-list-msg">No samples recorded yet. Choose a label and press Record.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 4: Linguistic Docs -->
+          <div class="tab-pane" id="docs-tab">
+            <div class="educational-docs">
+              <article class="doc-card">
+                <h3>The 3 Difficulty Tiers of Sign Language Recognition</h3>
+                <p>Developing computer vision applications for sign language requires recognizing three levels of linguistic complexity:</p>
+                <ul>
+                  <li><strong>Tier 1 — Fingerspelling / Isolated Word Recognition:</strong> Spelling words letter-by-letter (e.g., A-S-L) or recognizing single, stationary handshapes. Easily solved using classification models on static keypoints.</li>
+                  <li><strong>Tier 2 — Continuous Isolated Signing:</strong> Recognising full signs signed one-by-one at natural speed. Requires sliding-window trajectory classification and proper boundary segmentation. This dashboard demonstrates Tier 2 isolated gesture patterns.</li>
+                  <li><strong>Tier 3 — Continuous Fluent Signing:</strong> Native conversational signing. Highly complex because words run together (co-articulation), grammar does not follow spoken word order, and facial expressions provide crucial grammatical modifiers.</li>
+                </ul>
+              </article>
+
+              <article class="doc-card">
+                <h3>Indian Sign Language (ISL) Scarcity Challenges</h3>
+                <p>Unlike American Sign Language (ASL), which has deep public datasets like WLASL, Indian Sign Language (ISL) suffers from a severe lack of labeled datasets. Major challenges include:</p>
+                <ul>
+                  <li><strong>Lack of Standardization:</strong> ISL has high regional variation across states, making model generalization difficult.</li>
+                  <li><strong>Low-Resource Data:</strong> There is a lack of high-quality videography annotated by deaf linguists.</li>
+                  <li><strong>Keypoint Transfer Learning:</strong> Because hands have identical anatomical structures globally, models pre-trained on ASL hand-skeletons can transfer geometric features (angles, distances) to accelerate training on ISL signs.</li>
+                </ul>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- App Footer -->
+    <footer class="app-footer">
+      <div class="info-row">
+        <span>LexiSign Engine v1.0.0</span>
+        <span>Developer Mode</span>
+        <span>Press <kbd>S</kbd> to force-toggle tracking mode</span>
+      </div>
+    </footer>
+  <!-- Calibration Wizard Modal -->
+  <div id="calibration-modal" class="overlay">
+    <div class="overlay-content" style="max-width: 500px; background: hsla(222, 47%, 8%, 0.98); border: 1px solid var(--color-purple); box-shadow: 0 0 25px var(--color-purple-glow); padding: 25px; border-radius: 16px; text-align: left;">
+      <h2 style="font-family: 'Outfit', sans-serif; font-size: 1.4rem; margin-bottom: 5px; color: var(--color-purple); text-shadow: 0 0 10px var(--color-purple-glow);">Personal Hand Calibration</h2>
+      <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 20px;">Calibrate your specific finger lengths and joint positions to improve similar-sign classification.</p>
+      
+      <div class="calibration-step-box" style="background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; margin-bottom: 20px;">
+        <span class="label" style="letter-spacing: 2px; font-size: 0.72rem; color: var(--text-muted); font-weight: 600;">CALIBRATING SIGN</span>
+        <div id="calib-target-sign" style="font-family: 'Outfit', sans-serif; font-size: 2.8rem; font-weight: 800; color: var(--color-purple); margin: 5px 0;">L</div>
+        <div id="calib-instruction" style="font-size: 0.85rem; font-weight: 500; margin-bottom: 15px; color: var(--text-main);">Show L (Index Up + Thumb Out) and hold still.</div>
+        
+        <div class="progress-bar" style="height: 8px; background: rgba(255,255,255,0.05); margin-bottom: 8px; border-radius: 4px; overflow: hidden;">
+          <div id="calib-progress-fill" style="width: 0%; height: 100%; background: var(--color-purple); box-shadow: 0 0 8px var(--color-purple); transition: width 0.05s linear;"></div>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-muted);">
+          <span id="calib-trial-status">Trial 1 of 3</span>
+          <span id="calib-hold-status">Waiting for hand...</span>
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 10px; justify-content: flex-end;">
+        <button id="skip-calib-btn" class="btn-small" style="color: var(--text-muted);">Skip Sign</button>
+        <button id="cancel-calib-btn" class="btn-small" style="border-color: var(--color-red); color: var(--color-red);">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
